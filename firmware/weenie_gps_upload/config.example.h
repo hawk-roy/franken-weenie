@@ -1,0 +1,7 @@
+#pragma once
+
+#define WIFI_SSID "YOUR_WIFI_SSID"
+#define WIFI_PASSWORD "YOUR_WIFI_PASSWORD"
+
+#define EC2_HOST "YOUR_EC2_PUBLIC_IP"
+#define EC2_PORT 8080

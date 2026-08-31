@@ -1,0 +1,25 @@
+# Secrets
+config.h
+.env
+*.pem
+*.key
+
+# Arduino build files
+*.bin
+*.elf
+*.map
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Go build output
+server/gps-server
+server/*.log
+
+# Data files
+*.csv
+*.db
+
+# CLion / CMake build directory
+cmake-build-*/
