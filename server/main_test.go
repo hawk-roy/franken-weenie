@@ -101,6 +101,25 @@ func TestLatestHandlerReturnsNotFoundBeforeAnyGPSData(t *testing.T) {
 	}
 }
 
+func TestHealthHandlerReturnsOK(t *testing.T) {
+	req := httptest.NewRequest(http.MethodGet, "/health", nil)
+	rec := httptest.NewRecorder()
+
+	healthHandler(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("healthHandler status = %d, want %d. body=%s", rec.Code, http.StatusOK, rec.Body.String())
+	}
+
+	if got := rec.Header().Get("Content-Type"); got != "text/plain" {
+		t.Fatalf("Content-Type = %q, want text/plain", got)
+	}
+
+	if got := rec.Body.String(); got != "OK" {
+		t.Fatalf("body = %q, want OK", got)
+	}
+}
+
 func TestWSHandlerUpgradesAndSendsLatestGPSData(t *testing.T) {
 	gpsHub = NewGPSHub()
 	go gpsHub.Run()
