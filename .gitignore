@@ -23,3 +23,13 @@ server/*.log
 
 # CLion / CMake build directory
 cmake-build-*/
+/.ai/mcp/mcp.json
+/.idea/.gitignore
+/.idea/franken-weenie.iml
+/.idea/go.imports.xml
+/.idea/material_theme_project_new.xml
+/.idea/modules.xml
+/.idea/vcs.xml
+/.idea/watcherTasks.xml
+/mini-program/frankenweenie-mini/.vscode/extensions.json
+/mini-program/frankenweenie-mini/.vscode/settings.json
