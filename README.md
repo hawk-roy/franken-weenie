@@ -1,0 +1,1 @@
+MAX-M10 + ESP32-S3 + AWS + wx-mini-program 
