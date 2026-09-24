@@ -4,8 +4,8 @@
         id="dog-map"
         class="map"
         provider="amap"
-        :latitude="location.lat"
-        :longitude="location.lon"
+        :latitude="mapCenter.lat"
+        :longitude="mapCenter.lon"
         :scale="18"
         :enable-3D="false"
         :enable-overlooking="false"
@@ -24,14 +24,14 @@
           <view class="status-dot" :class="connectionStatus" />
           <text class="status-text">{{ connectionText }}</text>
         </view>
-        <text class="device-text">{{ location.device }}</text>
+        <text class="device-text">{{ displayDevice }}</text>
       </view>
 
       <view class="position-row">
         <text class="dog-icon">🐶</text>
         <view class="position-text">
           <text class="position-title">小狗当前位置</text>
-          <text class="position-time">更新于 {{ location.updatedAt }}</text>
+          <text class="position-time">更新于 {{ displayUpdatedAt }}</text>
           <text class="position-coord">{{ coordinateText }}</text>
         </view>
       </view>
@@ -39,7 +39,7 @@
       <view class="data-grid">
         <view class="data-item">
           <text class="data-label">卫星</text>
-          <text class="data-value">{{ displayValue(location.sat) }}</text>
+          <text class="data-value">{{ displaySat }}</text>
         </view>
         <view class="data-item">
           <text class="data-label">速度</text>
@@ -51,7 +51,7 @@
         </view>
         <view class="data-item">
           <text class="data-label">HDOP</text>
-          <text class="data-value">{{ displayValue(location.hdop) }}</text>
+          <text class="data-value">{{ displayHdop }}</text>
         </view>
       </view>
 
@@ -70,6 +70,10 @@ const SERVER_HOST = '18.138.225.204:8080'
 const HTTP_BASE_URL = `http://${SERVER_HOST}`
 const WS_URL = `ws://${SERVER_HOST}/ws`
 const MAX_TRACK_POINTS = 100
+const DEFAULT_MAP_CENTER = {
+  lat: 30.430886,
+  lon: 103.981152,
+}
 
 type GnssLocation = {
   lat: number
@@ -104,25 +108,13 @@ type LatestResponse = {
   received: ServerGpsData
 }
 
-const location = ref<GnssLocation>({
-  lat: 30.430886,
-  lon: 103.981152,
-  rawLat: 30.430886,
-  rawLon: 103.981152,
-  updatedAt: '等待数据',
-  device: 'esp32s3',
-  sat: null,
-  speed: null,
-  altitude: null,
-  hdop: null,
-})
+type TrackPoint = {
+  latitude: number
+  longitude: number
+}
 
-const trackPoints = ref([
-  {
-    latitude: 30.430886,
-    longitude: 103.981152,
-  }
-])
+const location = ref<GnssLocation | null>(null)
+const trackPoints = ref<TrackPoint[]>([])
 
 const connectionStatus = ref<'connecting' | 'connected' | 'disconnected'>('disconnected')
 const isRefreshing = ref(false)
@@ -131,8 +123,23 @@ let socketTask: UniNamespace.SocketTask | null = null
 let reconnectTimer: ReturnType<typeof setTimeout> | null = null
 let manualClose = false
 
-const markers = computed(() => [
-  {
+const mapCenter = computed(() => {
+  if (!location.value) {
+    return DEFAULT_MAP_CENTER
+  }
+
+  return {
+    lat: location.value.lat,
+    lon: location.value.lon,
+  }
+})
+
+const markers = computed(() => {
+  if (!location.value) {
+    return []
+  }
+
+  return [{
     id: 1,
     latitude: location.value.lat,
     longitude: location.value.lon,
@@ -145,8 +152,8 @@ const markers = computed(() => [
       x: 0.5,
       y: 0.96,
     },
-  },
-])
+  }]
+})
 
 const connectionText = computed(() => {
   if (connectionStatus.value === 'connected') {
@@ -161,25 +168,51 @@ const connectionText = computed(() => {
 })
 
 const coordinateText = computed(() => {
+  if (!location.value) {
+    return '等待真实定位'
+  }
+
   return `${location.value.rawLat.toFixed(6)}, ${location.value.rawLon.toFixed(6)}`
 })
 
+const displayDevice = computed(() => {
+  return location.value?.device || '等待设备'
+})
+
+const displayUpdatedAt = computed(() => {
+  return location.value?.updatedAt || '等待数据'
+})
+
+const displaySat = computed(() => {
+  return displayValue(location.value?.sat)
+})
+
 const displaySpeed = computed(() => {
-  return location.value.speed === null ? '--' : `${location.value.speed.toFixed(2)} km/h`
+  const speed = location.value?.speed
+  return speed === undefined || speed === null ? '--' : `${speed.toFixed(2)} km/h`
 })
 
 const displayAltitude = computed(() => {
-  return location.value.altitude === null ? '--' : `${location.value.altitude.toFixed(1)} m`
+  const altitude = location.value?.altitude
+  return altitude === undefined || altitude === null ? '--' : `${altitude.toFixed(1)} m`
 })
 
-const polyline = computed(() => [
-  {
+const displayHdop = computed(() => {
+  return displayValue(location.value?.hdop)
+})
+
+const polyline = computed(() => {
+  if (trackPoints.value.length < 2) {
+    return []
+  }
+
+  return [{
     points: trackPoints.value,
     color: '#1677ff',
     width: 2,
     dottedLine: true,
-  },
-])
+  }]
+})
 
 function refreshLocation() {
   fetchLatestGps(true)
@@ -343,8 +376,8 @@ function applyGpsData(data?: ServerGpsData) {
   ]
 }
 
-function displayValue(value: number | null) {
-  return value === null ? '--' : String(value)
+function displayValue(value: number | null | undefined) {
+  return value === null || value === undefined ? '--' : String(value)
 }
 
 function formatServerTime(value: string) {
