@@ -15,7 +15,6 @@
         :rotate="0"
         :markers="markers"
         :polyline="polyline"
-        show-location
     />
 
     <view class="location-card">
