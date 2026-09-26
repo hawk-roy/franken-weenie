@@ -1,5 +1,301 @@
 # Franken Weenie GPS Server
 
+<a id="english-version"></a>
+
+**English** | [中文](#chinese-version)
+
+## English Version
+
+This is the server-side module of the Franken Weenie project. It receives GPS data uploaded by the ESP32 device and provides the latest location data to the WeChat Mini Program frontend.
+
+The current version has completed the basic data path from device upload to frontend display:
+
+1. The GPS module receives satellite positioning data.
+2. The ESP32 reads the GPS data through the serial port.
+3. The ESP32 uploads the parsed location data to the cloud server through HTTP.
+4. The Go service receives, validates, and stores the latest location data.
+5. The Mini Program frontend fetches the latest location through HTTP and can also receive real-time updates through WebSocket.
+
+## Current Milestone
+
+The server currently supports:
+
+- Receiving GPS data uploaded by the ESP32 through `GET /gps`.
+- Validating latitude and longitude ranges to determine whether the data is valid GNSS data.
+- Storing the latest GPS record for frontend queries.
+- Supporting WebSocket connections and broadcasting real-time location updates to connected frontend clients.
+- Sending the latest GPS record immediately when a new WebSocket client connects, if data already exists.
+- Providing a health check endpoint to confirm whether the cloud server process is still running.
+- Basic unit tests covering GPS receiving, latest data querying, health checks, and initial WebSocket push behavior.
+
+## Service Structure
+
+Main files:
+
+- `main.go`: Main server program, including HTTP endpoints, WebSocket push logic, data parsing, and in-memory caching.
+- `main_test.go`: Server-side test cases.
+- `go.mod`: Go module definition.
+
+The service currently listens on:
+
+```text
+:8080
+```
+
+## Data Flow
+
+### Device to Server
+
+The ESP32 uploads GPS data to:
+
+```text
+GET /gps
+```
+
+Example:
+
+```text
+http://SERVER_IP:8080/gps?device=esp32s3&gps_valid=true&lat=30.432466&lon=103.980935&sat=9&speed=6.39&altitude=415.7&hdop=1.26
+```
+
+After receiving the request, the server:
+
+1. Reads the query parameters.
+2. Parses fields such as `lat`, `lon`, `sat`, `speed`, `altitude`, and `hdop`.
+3. Uses `gps_valid=true` and the latitude/longitude ranges to determine whether the data is valid.
+4. Builds a normalized JSON data structure.
+5. Stores the data as the latest GPS record in memory.
+6. Broadcasts it to all connected WebSocket clients.
+7. Returns the received result to the ESP32.
+
+### Server to Mini Program
+
+The Mini Program frontend can get location data in two ways.
+
+The first way is to actively request the latest location:
+
+```text
+GET /latest
+```
+
+Example:
+
+```text
+http://SERVER_IP:8080/latest
+```
+
+The second way is to establish a real-time WebSocket connection:
+
+```text
+GET /ws
+```
+
+Example:
+
+```text
+ws://SERVER_IP:8080/ws
+```
+
+After the WebSocket connection is established, the server pushes the latest data to the frontend whenever new GPS data is uploaded. This allows the frontend to update the dog's position on the map without repeatedly polling the server.
+
+## API Reference
+
+### `GET /health`
+
+Health check endpoint.
+
+Successful response:
+
+```text
+OK
+```
+
+### `GET /gps`
+
+Receives GPS data uploaded by the device.
+
+Supported query parameters:
+
+| Parameter | Type | Description |
+| --- | --- | --- |
+| `device` | string | Device name, for example `esp32s3`. Defaults to `unknown` when empty. |
+| `gps_valid` | bool | Whether the GPS module considers the current location valid. |
+| `lat` | float | Latitude, ranging from `-90` to `90`. |
+| `lon` | float | Longitude, ranging from `-180` to `180`. |
+| `sat` | int | Current satellite count. |
+| `speed` | float | Speed. The unit is determined by the device upload logic. The current frontend displays it as `km/h`. |
+| `altitude` | float | Altitude in meters. |
+| `hdop` | float | Horizontal dilution of precision. |
+| `msg` | string | Optional message field. |
+
+Successful response example:
+
+```json
+{
+  "status": "ok",
+  "received": {
+    "time_utc": "2026-09-13T04:15:55Z",
+    "client_ip": "127.0.0.1:12345",
+    "path": "/gps",
+    "device": "esp32s3",
+    "msg": "",
+    "gps_valid": true,
+    "lat": 30.432466,
+    "lon": 103.980935,
+    "sat": 9,
+    "speed": 6.39,
+    "altitude": 415.7,
+    "hdop": 1.26,
+    "valid": true,
+    "source": "gnss"
+  }
+}
+```
+
+Field notes:
+
+- `gps_valid`: The GPS valid state reported by the device.
+- `valid`: The server-side validation result.
+- `source`: The source of the current valid data. Valid GNSS data is marked as `gnss`; invalid or unknown data is marked as `unknown`.
+- `time_utc`: UTC time generated when the server receives the data.
+- `client_ip`: Remote address of the uploading device.
+
+### `GET /latest`
+
+Returns the latest GPS record stored in server memory.
+
+If the server has not received any GPS data since startup, this endpoint returns `404`.
+
+### `GET /ws`
+
+WebSocket endpoint for real-time updates.
+
+After the connection is established:
+
+- If the server already has latest GPS data, it pushes that data immediately.
+- Each new GPS upload is broadcast to all online WebSocket clients.
+- The current service supports WebSocket `close` and `ping` frame handling.
+
+## Running on the Cloud Server
+
+The Go service is currently deployed on the cloud server. The actual startup command is:
+
+```bash
+cd ~/gps-go-server
+go run main.go
+```
+
+After successful startup, the logs should look similar to:
+
+```text
+GPS Go server running on port 8080...
+Health check: http://SERVER_IP:8080/health
+GPS test: http://SERVER_IP:8080/gps?device=browser&gps_valid=true&lat=1.3521&lon=103.8198&sat=8&speed=0.5&altitude=10.0&hdop=0.8
+Latest GPS: http://SERVER_IP:8080/latest
+GPS WebSocket: ws://SERVER_IP:8080/ws
+```
+
+After startup, the service listens on port `8080` of the cloud server. Both the ESP32 and the Mini Program frontend access the server through this port.
+
+## Running Locally
+
+To verify the server code in a local development environment, enter the repository's `server` directory and run:
+
+```bash
+go run .
+```
+
+## Tests
+
+Run the following command in the `server` directory:
+
+```bash
+go test ./...
+```
+
+Current tests cover:
+
+- After valid GPS data is uploaded, `/latest` returns the same record.
+- Coordinates outside the valid range are marked as invalid.
+- `/latest` returns `404` when no GPS data has been received.
+- `/health` returns `OK`.
+- A WebSocket client receives the latest GPS data after connection.
+
+## Mini Program Mobile Debugging Notes
+
+During the current Mini Program development stage, the frontend uses:
+
+```text
+http://SERVER_IP:8080
+ws://SERVER_IP:8080/ws
+```
+
+This raw IP, non-HTTPS, and non-WSS setup can work in WeChat DevTools, but it may be blocked by WeChat Mini Program network security rules when previewing on a mobile device.
+
+Temporary debugging steps:
+
+1. Make sure WeChat DevTools on the computer remains logged in with WeChat normally.
+2. If the frontend code has been updated, run `Tools -> Clear Cache -> Clear All` in WeChat DevTools to clear old cached data.
+3. After clearing the cache, run `Tools -> Compile` to rebuild the Mini Program.
+4. If the project is opened by re-importing it, choose the test account on the right side of the `AppID` field.
+5. Click Preview in WeChat DevTools and scan the QR code with WeChat on the phone.
+6. After the Mini Program opens on the phone, tap the top-right menu.
+7. Enable debug mode.
+8. Re-enter the Mini Program.
+
+Production-ready setup:
+
+1. Bind a real domain name to the server.
+2. Configure an HTTPS certificate.
+3. Use a reverse proxy to forward HTTPS/WSS traffic to this service on port `8080`.
+4. Configure legal domains in the WeChat Mini Program admin console:
+   - Request legal domain: `https://YOUR_DOMAIN`
+   - Socket legal domain: `wss://YOUR_DOMAIN`
+5. Update the Mini Program to use:
+
+```text
+https://YOUR_DOMAIN/latest
+wss://YOUR_DOMAIN/ws
+```
+
+## Current Limitations and Next Steps
+
+The current server implementation is still closer to a prototype validation stage. Possible improvements include:
+
+- The latest location is stored only in memory, so historical data is lost after a service restart.
+- There is no device authentication yet, so any client that can access the endpoint can upload data.
+- GPS data is currently uploaded through HTTP GET. It can later be changed to POST JSON for a cleaner data structure.
+- The current WebSocket implementation is manually written. A mature WebSocket library can reduce maintenance cost later.
+- For production deployment, HTTPS/WSS, domain configuration, persistent logs, and process supervision should be added.
+
+## Quick Verification Commands
+
+Health check:
+
+```bash
+curl http://SERVER_IP:8080/health
+```
+
+Upload a simulated GPS record:
+
+```bash
+curl "http://SERVER_IP:8080/gps?device=browser&gps_valid=true&lat=30.432466&lon=103.980935&sat=9&speed=6.39&altitude=415.7&hdop=1.26"
+```
+
+Query the latest GPS data:
+
+```bash
+curl http://SERVER_IP:8080/latest
+```
+
+---
+
+<a id="chinese-version"></a>
+
+[English](#english-version) | **中文**
+
+## 中文版本
+
 这是 Franken Weenie 项目的服务器端模块，负责接收 ESP32 上传的 GPS 数据，并把最新定位数据提供给小程序前端。
 
 当前版本已经完成了从“设备上传”到“前端展示”的基础数据通路：
